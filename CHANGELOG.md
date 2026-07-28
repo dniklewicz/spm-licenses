@@ -7,7 +7,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-07-28
+## [0.1.0-beta.1] - 2026-07-28
 
 ### Added
 
@@ -18,5 +18,5 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Best-effort and strict generation modes.
 - Transactional replacement of managed output.
 
-[Unreleased]: https://github.com/dniklewicz/spm-licenses/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/dniklewicz/spm-licenses/releases/tag/v0.1.0
+[Unreleased]: https://github.com/dniklewicz/spm-licenses/compare/v0.1.0-beta.1...HEAD
+[0.1.0-beta.1]: https://github.com/dniklewicz/spm-licenses/releases/tag/v0.1.0-beta.1

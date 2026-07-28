@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Sign and notarize ${{ matrix.architecture }}
+    name: Build ${{ matrix.architecture }}
     strategy:
       fail-fast: false
       matrix:
@@ -20,10 +20,13 @@ jobs:
           - runner: macos-15-intel
             architecture: x86_64
     runs-on: ${{ matrix.runner }}
+    env:
+      UNSIGNED_PRERELEASE: ${{ contains(github.ref_name, '-') }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Import Developer ID certificate
+        if: ${{ !contains(github.ref_name, '-') }}
         env:
           CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_APPLICATION_CERT_BASE64 }}
           CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_APPLICATION_CERT_PASSWORD }}
@@ -40,19 +43,25 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
             -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
 
-      - name: Build and sign
-        env:
-          SIGNING_IDENTITY: ${{ secrets.DEVELOPER_ID_APPLICATION_IDENTITY }}
+      - name: Build
         run: |
           swift build --configuration release --arch "${{ matrix.architecture }}"
           BIN_PATH="$(swift build --show-bin-path --configuration release --arch "${{ matrix.architecture }}")"
           mkdir -p "$RUNNER_TEMP/package"
           cp "$BIN_PATH/spm-licenses" "$RUNNER_TEMP/package/spm-licenses"
+          echo "RELEASE_BINARY=$RUNNER_TEMP/package/spm-licenses" >> "$GITHUB_ENV"
+
+      - name: Sign with Developer ID
+        if: ${{ !contains(github.ref_name, '-') }}
+        env:
+          SIGNING_IDENTITY: ${{ secrets.DEVELOPER_ID_APPLICATION_IDENTITY }}
+        run: |
           codesign --force --options runtime --timestamp \
-            --sign "$SIGNING_IDENTITY" "$RUNNER_TEMP/package/spm-licenses"
-          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/package/spm-licenses"
+            --sign "$SIGNING_IDENTITY" "$RELEASE_BINARY"
+          codesign --verify --deep --strict --verbose=2 "$RELEASE_BINARY"
 
       - name: Notarize
+        if: ${{ !contains(github.ref_name, '-') }}
         env:
           NOTARY_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
           NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
@@ -68,7 +77,16 @@ jobs:
             --key-id "$NOTARY_KEY_ID" \
             --issuer "$NOTARY_ISSUER_ID" \
             --wait
-          spctl --assess --type execute --verbose=2 "$RUNNER_TEMP/package/spm-licenses"
+          spctl --assess --type execute --verbose=2 "$RELEASE_BINARY"
+
+      - name: Verify unsigned prerelease
+        if: ${{ contains(github.ref_name, '-') }}
+        run: |
+          if codesign --display --verbose=4 "$RELEASE_BINARY" 2>&1 \
+            | grep -q "Authority=Developer ID Application"; then
+            echo "Unsigned prereleases must not contain a Developer ID signature."
+            exit 1
+          fi
 
       - name: Package archive
         env:
@@ -76,6 +94,15 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           cp LICENSE README.md THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/package/"
+          if [[ "$UNSIGNED_PRERELEASE" == "true" ]]; then
+            printf '%s\n' \
+              "UNSIGNED PRERELEASE" \
+              "" \
+              "This binary is not Developer ID signed or notarized." \
+              "macOS Gatekeeper may prevent it from running." \
+              "Review the source and published SHA-256 checksum before use." \
+              > "$RUNNER_TEMP/package/UNSIGNED.txt"
+          fi
           ARCHIVE="spm-licenses-${RELEASE_TAG}-${ARCHITECTURE}.tar.gz"
           tar -C "$RUNNER_TEMP/package" -czf "$ARCHIVE" .
           shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
@@ -106,16 +133,34 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          UNSIGNED_PRERELEASE: ${{ contains(github.ref_name, '-') }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            --title "spm-licenses ${{ github.ref_name }}" \
-            --generate-notes \
-            artifacts/* \
-            THIRD_PARTY_NOTICES.md
+          if [[ "$UNSIGNED_PRERELEASE" == "true" ]]; then
+            printf '%s\n' \
+              "## Unsigned prerelease" \
+              "" \
+              "These binaries are not Developer ID signed or notarized." \
+              "macOS Gatekeeper may prevent downloaded binaries from running." \
+              "Verify the SHA-256 checksum and review the source before use." \
+              > "$RUNNER_TEMP/prerelease-notes.md"
+            gh release create "${{ github.ref_name }}" \
+              --title "spm-licenses ${{ github.ref_name }}" \
+              --prerelease \
+              --notes-file "$RUNNER_TEMP/prerelease-notes.md" \
+              artifacts/* \
+              THIRD_PARTY_NOTICES.md
+          else
+            gh release create "${{ github.ref_name }}" \
+              --title "spm-licenses ${{ github.ref_name }}" \
+              --generate-notes \
+              artifacts/* \
+              THIRD_PARTY_NOTICES.md
+          fi
 
   update-tap:
     name: Open Homebrew tap update
     needs: publish
+    if: ${{ !contains(github.ref_name, '-') }}
     runs-on: macos-15
     permissions:
       contents: read

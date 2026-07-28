@@ -5,7 +5,7 @@ public struct SPMLicensesCommand: AsyncParsableCommand {
   public static let configuration = CommandConfiguration(
     commandName: "spm-licenses",
     abstract: "Generate Settings bundle acknowledgments from Package.resolved.",
-    version: "0.1.0"
+    version: "0.1.0-beta.1"
   )
 
   @Option(
