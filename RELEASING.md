@@ -1,8 +1,18 @@
 # Releasing
 
-Releases are intentionally gated on working Developer ID and App Store Connect
-notarization credentials. Do not create a version tag until CI passes on `main`
-and all repository secrets below are configured.
+Stable releases are intentionally gated on working Developer ID and App Store
+Connect notarization credentials. Do not create a stable version tag until CI
+passes on `main` and all repository secrets below are configured.
+
+## Unsigned prereleases
+
+Tags with a SemVer prerelease suffix, such as `v0.1.0-beta.1`, build native
+arm64 and Intel archives without reading signing secrets. The workflow marks
+the GitHub release as a prerelease, puts `UNSIGNED.txt` in each archive, and
+skips every Homebrew tap job.
+
+Unsigned prereleases are not Developer ID signed or notarized. macOS Gatekeeper
+may prevent them from running. Never publish them under a stable version tag.
 
 ## Repository secrets
 

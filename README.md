@@ -25,6 +25,8 @@ brew install dniklewicz/tap/spm-licenses
 Or download the archive for your Mac from
 [GitHub Releases](https://github.com/dniklewicz/spm-licenses/releases), verify
 the published SHA-256 checksum, and place `spm-licenses` somewhere on `PATH`.
+Prerelease binaries are explicitly unsigned and unnotarized, so macOS
+Gatekeeper may prevent them from running.
 
 You can also build from source:
 

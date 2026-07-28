@@ -7,7 +7,7 @@ import Testing
 @Suite struct SPMLicensesCommandTests {
   @Test func hasExpectedNameAndVersion() {
     #expect(SPMLicensesCommand.configuration.commandName == "spm-licenses")
-    #expect(SPMLicensesCommand.configuration.version == "0.1.0")
+    #expect(SPMLicensesCommand.configuration.version == "0.1.0-beta.1")
   }
 
   @Test func parsesPublicOptionsAndDefaults() throws {
