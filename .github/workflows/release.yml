@@ -21,7 +21,7 @@ jobs:
             architecture: x86_64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Import Developer ID certificate
         env:
@@ -80,7 +80,7 @@ jobs:
           tar -C "$RUNNER_TEMP/package" -czf "$ARCHIVE" .
           shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: spm-licenses-${{ matrix.architecture }}
           path: |
@@ -93,8 +93,8 @@ jobs:
     needs: build
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: spm-licenses-*
           merge-multiple: true
@@ -123,10 +123,10 @@ jobs:
       branch: ${{ steps.tap.outputs.branch }}
       pull_request: ${{ steps.tap.outputs.pull_request }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: source
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: dniklewicz/homebrew-tap
           token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -184,7 +184,7 @@ jobs:
             architecture: x86_64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: dniklewicz/homebrew-tap
           ref: ${{ needs.update-tap.outputs.branch }}
