@@ -47,6 +47,7 @@ jobs:
         run: |
           swift build --configuration release --arch "${{ matrix.architecture }}"
           BIN_PATH="$(swift build --show-bin-path --configuration release --arch "${{ matrix.architecture }}")"
+          Tests/Integration/cli-smoke.sh "$BIN_PATH/spm-licenses" "${GITHUB_REF_NAME#v}"
           mkdir -p "$RUNNER_TEMP/package"
           cp "$BIN_PATH/spm-licenses" "$RUNNER_TEMP/package/spm-licenses"
           echo "RELEASE_BINARY=$RUNNER_TEMP/package/spm-licenses" >> "$GITHUB_ENV"
