@@ -1,0 +1,210 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Sign and notarize ${{ matrix.architecture }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: arm64
+          - runner: macos-15-intel
+            architecture: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Import Developer ID certificate
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.DEVELOPER_ID_APPLICATION_CERT_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DEVELOPER_ID_APPLICATION_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.RELEASE_KEYCHAIN_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/spm-licenses.keychain-db"
+          CERTIFICATE="$RUNNER_TEMP/developer-id.p12"
+          printf '%s' "$CERTIFICATE_BASE64" | base64 --decode > "$CERTIFICATE"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$CERTIFICATE" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security list-keychain -d user -s "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+      - name: Build and sign
+        env:
+          SIGNING_IDENTITY: ${{ secrets.DEVELOPER_ID_APPLICATION_IDENTITY }}
+        run: |
+          swift build --configuration release --arch "${{ matrix.architecture }}"
+          BIN_PATH="$(swift build --show-bin-path --configuration release --arch "${{ matrix.architecture }}")"
+          mkdir -p "$RUNNER_TEMP/package"
+          cp "$BIN_PATH/spm-licenses" "$RUNNER_TEMP/package/spm-licenses"
+          codesign --force --options runtime --timestamp \
+            --sign "$SIGNING_IDENTITY" "$RUNNER_TEMP/package/spm-licenses"
+          codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/package/spm-licenses"
+
+      - name: Notarize
+        env:
+          NOTARY_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_KEY_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          NOTARY_KEY="$RUNNER_TEMP/notary-key.p8"
+          printf '%s' "$NOTARY_KEY_BASE64" | base64 --decode > "$NOTARY_KEY"
+          ditto -c -k --keepParent \
+            "$RUNNER_TEMP/package/spm-licenses" \
+            "$RUNNER_TEMP/spm-licenses-notarization.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/spm-licenses-notarization.zip" \
+            --key "$NOTARY_KEY" \
+            --key-id "$NOTARY_KEY_ID" \
+            --issuer "$NOTARY_ISSUER_ID" \
+            --wait
+          spctl --assess --type execute --verbose=2 "$RUNNER_TEMP/package/spm-licenses"
+
+      - name: Package archive
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          cp LICENSE README.md THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/package/"
+          ARCHIVE="spm-licenses-${RELEASE_TAG}-${ARCHITECTURE}.tar.gz"
+          tar -C "$RUNNER_TEMP/package" -czf "$ARCHIVE" .
+          shasum -a 256 "$ARCHIVE" > "$ARCHIVE.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spm-licenses-${{ matrix.architecture }}
+          path: |
+            spm-licenses-${{ github.ref_name }}-${{ matrix.architecture }}.tar.gz
+            spm-licenses-${{ github.ref_name }}-${{ matrix.architecture }}.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: spm-licenses-*
+          merge-multiple: true
+          path: artifacts
+      - name: Verify checksums
+        run: |
+          cd artifacts
+          shasum -a 256 -c ./*.sha256
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            --title "spm-licenses ${{ github.ref_name }}" \
+            --generate-notes \
+            artifacts/* \
+            THIRD_PARTY_NOTICES.md
+
+  update-tap:
+    name: Open Homebrew tap update
+    needs: publish
+    runs-on: macos-15
+    permissions:
+      contents: read
+    outputs:
+      branch: ${{ steps.tap.outputs.branch }}
+      pull_request: ${{ steps.tap.outputs.pull_request }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - uses: actions/checkout@v4
+        with:
+          repository: dniklewicz/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      - name: Update formula and open pull request
+        id: tap
+        working-directory: tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${RELEASE_TAG#v}"
+          BRANCH="spm-licenses-${RELEASE_TAG}"
+          ARM_ARCHIVE="spm-licenses-${RELEASE_TAG}-arm64.tar.gz"
+          INTEL_ARCHIVE="spm-licenses-${RELEASE_TAG}-x86_64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/checksums"
+          gh release download "$RELEASE_TAG" \
+            --repo dniklewicz/spm-licenses \
+            --pattern '*.sha256' \
+            --dir "$RUNNER_TEMP/checksums"
+          ARM_SHA="$(awk '{print $1}' "$RUNNER_TEMP/checksums/$ARM_ARCHIVE.sha256")"
+          INTEL_SHA="$(awk '{print $1}' "$RUNNER_TEMP/checksums/$INTEL_ARCHIVE.sha256")"
+          git switch -c "$BRANCH"
+          mkdir -p Formula
+          sed \
+            -e "s/@VERSION@/$VERSION/g" \
+            -e "s/@TAG@/$RELEASE_TAG/g" \
+            -e "s/@ARM_SHA@/$ARM_SHA/g" \
+            -e "s/@INTEL_SHA@/$INTEL_SHA/g" \
+            ../source/.github/homebrew/spm-licenses.rb.template > Formula/spm-licenses.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/spm-licenses.rb
+          git commit -m "spm-licenses $RELEASE_TAG"
+          git push --set-upstream origin "$BRANCH"
+          PR_NUMBER="$(gh api repos/dniklewicz/homebrew-tap/pulls \
+            -f title="spm-licenses $RELEASE_TAG" \
+            -f head="$BRANCH" \
+            -f base=main \
+            -f body="Automated update for dniklewicz/spm-licenses $RELEASE_TAG." \
+            --jq .number)"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "pull_request=$PR_NUMBER" >> "$GITHUB_OUTPUT"
+
+  test-tap:
+    name: Test Homebrew ${{ matrix.architecture }}
+    needs: update-tap
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: arm64
+          - runner: macos-15-intel
+            architecture: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: dniklewicz/homebrew-tap
+          ref: ${{ needs.update-tap.outputs.branch }}
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - name: Audit, install, and test formula
+        run: |
+          brew audit --strict --online Formula/spm-licenses.rb
+          brew install --formula ./Formula/spm-licenses.rb
+          brew test spm-licenses
+
+  merge-tap:
+    name: Auto-merge tested tap update
+    needs: [update-tap, test-tap]
+    runs-on: macos-15
+    steps:
+      - name: Enable auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          gh pr merge "${{ needs.update-tap.outputs.pull_request }}" \
+            --repo dniklewicz/homebrew-tap \
+            --squash \
+            --auto

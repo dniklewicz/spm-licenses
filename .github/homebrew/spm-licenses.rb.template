@@ -1,0 +1,26 @@
+class SpmLicenses < Formula
+  desc "Generate Settings bundle acknowledgments from Package.resolved"
+  homepage "https://github.com/dniklewicz/spm-licenses"
+  version "@VERSION@"
+  license "MIT"
+
+  on_arm do
+    url "https://github.com/dniklewicz/spm-licenses/releases/download/@TAG@/spm-licenses-@TAG@-arm64.tar.gz"
+    sha256 "@ARM_SHA@"
+  end
+
+  on_intel do
+    url "https://github.com/dniklewicz/spm-licenses/releases/download/@TAG@/spm-licenses-@TAG@-x86_64.tar.gz"
+    sha256 "@INTEL_SHA@"
+  end
+
+  depends_on macos: :sequoia
+
+  def install
+    bin.install "spm-licenses"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/spm-licenses --version")
+  end
+end

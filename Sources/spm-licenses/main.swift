@@ -1,0 +1,3 @@
+import SPMLicensesCLI
+
+SPMLicensesCommand.main()
