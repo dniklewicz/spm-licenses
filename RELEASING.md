@@ -6,7 +6,7 @@ passes on `main` and all repository secrets below are configured.
 
 ## Unsigned prereleases
 
-Tags with a SemVer prerelease suffix, such as `v0.1.0-beta.1`, build native
+Tags with a SemVer prerelease suffix, such as `v0.1.0-beta.2`, build native
 arm64 and Intel archives without reading signing secrets. The workflow marks
 the GitHub release as a prerelease, puts `UNSIGNED.txt` in each archive, and
 skips every Homebrew tap job.

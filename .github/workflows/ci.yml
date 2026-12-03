@@ -28,3 +28,7 @@ jobs:
         run: swift test
       - name: Build release
         run: swift build --configuration release --arch "${{ matrix.architecture }}"
+      - name: Smoke test executable
+        run: |
+          BIN_PATH="$(swift build --show-bin-path --configuration release --arch "${{ matrix.architecture }}")"
+          Tests/Integration/cli-smoke.sh "$BIN_PATH/spm-licenses" "0.1.0-beta.2"

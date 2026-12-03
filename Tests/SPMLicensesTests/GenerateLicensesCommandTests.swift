@@ -4,14 +4,14 @@ import Foundation
 import SPMLicensesCLI
 import Testing
 
-@Suite struct SPMLicensesCommandTests {
+@Suite struct GenerateLicensesCommandTests {
   @Test func hasExpectedNameAndVersion() {
-    #expect(SPMLicensesCommand.configuration.commandName == "spm-licenses")
-    #expect(SPMLicensesCommand.configuration.version == "0.1.0-beta.1")
+    #expect(GenerateLicensesCommand.configuration.commandName == "spm-licenses")
+    #expect(GenerateLicensesCommand.configuration.version == "0.1.0-beta.2")
   }
 
   @Test func parsesPublicOptionsAndDefaults() throws {
-    let command = try SPMLicensesCommand.parse([
+    let command = try GenerateLicensesCommand.parse([
       "--input", "/tmp/Package.resolved",
       "--strict",
     ])
@@ -22,26 +22,26 @@ import Testing
 
   @Test func requiresInput() {
     do {
-      _ = try SPMLicensesCommand.parse([])
+      _ = try GenerateLicensesCommand.parse([])
       Issue.record("Expected a missing --input error")
     } catch {
-      #expect(SPMLicensesCommand.exitCode(for: error) != .success)
+      #expect(GenerateLicensesCommand.exitCode(for: error) != .success)
     }
   }
 
   @Test func rendersHelp() {
-    let help = SPMLicensesCommand.helpMessage()
+    let help = GenerateLicensesCommand.helpMessage()
     #expect(help.contains("USAGE: spm-licenses --input"))
     #expect(help.contains("--strict"))
   }
 
   @Test func versionUsesSuccessExitCode() {
     do {
-      _ = try SPMLicensesCommand.parseAsRoot(["--version"])
+      _ = try GenerateLicensesCommand.parseAsRoot(["--version"])
       Issue.record("Expected --version to request a clean exit")
     } catch {
       expectNoDifference(
-        SPMLicensesCommand.exitCode(for: error),
+        GenerateLicensesCommand.exitCode(for: error),
         ExitCode.success
       )
     }
@@ -68,7 +68,7 @@ import Testing
       """.utf8
     ).write(to: input)
 
-    var command = SPMLicensesCommand()
+    var command = GenerateLicensesCommand()
     command.input = input.path
     command.output = directory.appendingPathComponent("output").path
     command.strict = true
